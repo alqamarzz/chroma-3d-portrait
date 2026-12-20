@@ -139,20 +139,41 @@ export function PortraitCard({ reducedMotion, onReady, onFaceChange, onError }: 
     const cardMesh = new THREE.Mesh(cardGeometry, cardMaterial);
     scene.add(cardMesh);
 
-    const shadowGeometry = new THREE.PlaneGeometry(CARD_CONFIG.width * 1.54, CARD_CONFIG.height * 1.44);
-    const shadowMaterial = new THREE.ShaderMaterial({
+    // Dual-layer realistic gallery shadow behind the floating acrylic card
+    // (soft broad ambient penumbra + tighter rounded-rect umbra core)
+    const ambientShadowGeometry = new THREE.PlaneGeometry(CARD_CONFIG.width * 1.92, CARD_CONFIG.height * 1.72);
+    const ambientShadowMaterial = new THREE.ShaderMaterial({
       vertexShader: shadowVertexShader,
       fragmentShader: shadowFragmentShader,
       transparent: true,
       depthWrite: false,
       uniforms: {
-        uOpacity: { value: 0.085 },
-        uSoftness: { value: 0.74 },
+        uOpacity: { value: 0.16 },
+        uSoftness: { value: 0.62 },
+        uCornerRadius: { value: 0.08 },
+        uHalfSize: { value: new THREE.Vector2(0.36, 0.42) },
       },
     });
-    const shadowMesh = new THREE.Mesh(shadowGeometry, shadowMaterial);
-    shadowMesh.position.set(0, -0.14, -0.78);
-    scene.add(shadowMesh);
+    const ambientShadowMesh = new THREE.Mesh(ambientShadowGeometry, ambientShadowMaterial);
+    ambientShadowMesh.position.set(0.14, -0.22, -0.82);
+    scene.add(ambientShadowMesh);
+
+    const coreShadowGeometry = new THREE.PlaneGeometry(CARD_CONFIG.width * 1.48, CARD_CONFIG.height * 1.38);
+    const coreShadowMaterial = new THREE.ShaderMaterial({
+      vertexShader: shadowVertexShader,
+      fragmentShader: shadowFragmentShader,
+      transparent: true,
+      depthWrite: false,
+      uniforms: {
+        uOpacity: { value: 0.19 },
+        uSoftness: { value: 0.36 },
+        uCornerRadius: { value: 0.075 },
+        uHalfSize: { value: new THREE.Vector2(0.52, 0.56) },
+      },
+    });
+    const coreShadowMesh = new THREE.Mesh(coreShadowGeometry, coreShadowMaterial);
+    coreShadowMesh.position.set(0.08, -0.14, -0.52);
+    scene.add(coreShadowMesh);
 
     // -----------------------------------------------------------------------
     // Load all 3 distinct portrait textures from public/images/
@@ -258,7 +279,7 @@ export function PortraitCard({ reducedMotion, onReady, onFaceChange, onError }: 
       manualHoldTimer: 0,
       manualKickY: 0,
       flipBurstTimer: 0,
-      flipBurstDuration: 0.80,
+      flipBurstDuration: 0.96,
       lastReportedFace: 0,
       idleTime: 0,
       prevRotY: -0.45,
@@ -267,17 +288,17 @@ export function PortraitCard({ reducedMotion, onReady, onFaceChange, onError }: 
     };
 
     const triggerCycle = () => {
-      // Determine current closest face and advance cleanly to the next of the 3 faces
+      // Determine current closest face and advance smoothly to the next of the 3 faces
       let currentFace = 1;
       if (animState.mixPos < -0.45) currentFace = 0;
       else if (animState.mixPos > 0.45) currentFace = 2;
 
       const nextFace = (currentFace + 1) % 3;
       animState.manualFaceIndex = nextFace;
-      animState.manualHoldTimer = 4.5;
+      animState.manualHoldTimer = 4.6;
       animState.flipBurstTimer = animState.flipBurstDuration;
       // Graceful physical rotational impulse toward the newly selected face
-      animState.manualKickY = nextFace === 0 ? -0.52 : nextFace === 2 ? 0.52 : (currentFace === 0 ? 0.34 : -0.34);
+      animState.manualKickY = nextFace === 0 ? -0.42 : nextFace === 2 ? 0.42 : (currentFace === 0 ? 0.28 : -0.28);
       onFaceChangeRef.current?.(nextFace);
     };
     triggerCycleRef.current = triggerCycle;
@@ -421,21 +442,20 @@ export function PortraitCard({ reducedMotion, onReady, onFaceChange, onError }: 
         animState.manualHoldTimer = Math.max(0, animState.manualHoldTimer - dt);
       }
 
-      // Smoothly map Y angle across all 3 faces with wide clear sweet spots:
-      // Left (rotY <= -0.35) -> Face 1 (-1.0)
-      // Center (rotY ~ 0)    -> Middle Face (0.0)
-      // Right (rotY >= 0.35) -> Face 3 (+1.0)
-      const angleNormalized = THREE.MathUtils.clamp(animState.rotY / 0.62, -1.0, 1.0);
+      // Smoothly map Y angle across all 3 faces with a silky S-curve easing
+      const linearAngle = THREE.MathUtils.clamp(animState.rotY / 0.66, -1.0, 1.0);
+      const angleNormalized = Math.sin(linearAngle * Math.PI * 0.5) * 0.45 + linearAngle * 0.55;
       const manualTargetPos = FACE_POSITIONS[animState.manualFaceIndex];
-      animState.manualPos = damp(animState.manualPos, manualTargetPos, 7.2, dt);
+      animState.manualPos = damp(animState.manualPos, manualTargetPos, 4.6, dt);
 
-      const holdWeight = Math.min(1.0, animState.manualHoldTimer / 0.85);
+      const holdWeight = Math.min(1.0, animState.manualHoldTimer / 1.15);
       const targetMixPos = THREE.MathUtils.clamp(
         THREE.MathUtils.lerp(angleNormalized, animState.manualPos, holdWeight),
         -1.0,
         1.0
       );
-      animState.mixPos = damp(animState.mixPos, targetMixPos, 8.0, dt);
+      // Liquid-smooth damping eliminates abrupt jumps while staying responsive to hovering
+      animState.mixPos = damp(animState.mixPos, targetMixPos, 4.4, dt);
 
       // Combined 3D angular velocity drives subtle chromatic dispersion & motion blur
       const angVelY = Math.abs(animState.rotY - animState.prevRotY) / Math.max(dt, 0.008);
@@ -444,21 +464,37 @@ export function PortraitCard({ reducedMotion, onReady, onFaceChange, onError }: 
       animState.prevRotY = animState.rotY;
       animState.prevRotX = animState.rotX;
       animState.prevMixPos = animState.mixPos;
-      const rawVel = THREE.MathUtils.clamp((angVelY + angVelX * 0.7) * 0.32 + mixVel * 0.16, 0, 1);
-      animState.velocity = damp(animState.velocity, rawVel, 8.0, dt);
+      const rawVel = THREE.MathUtils.clamp((angVelY + angVelX * 0.65) * 0.28 + mixVel * 0.14, 0, 1);
+      animState.velocity = damp(animState.velocity, rawVel, 6.2, dt);
 
-      // Dynamic depth-reactive shadow tracks full 3D card tilt
-      const tiltMag = Math.min(1, Math.hypot(animState.rotY, animState.rotX) * 0.85);
-      shadowMesh.position.x = animState.posX - Math.sin(animState.rotY) * 0.52;
-      shadowMesh.position.y = animState.posY - 0.16 - Math.sin(animState.rotX) * 0.28;
-      shadowMesh.scale.set(
-        THREE.MathUtils.lerp(1.05, 0.74, Math.min(1, Math.abs(animState.rotY))) * animState.scale,
-        THREE.MathUtils.lerp(1.04, 0.78, Math.min(1, Math.abs(animState.rotX))) * animState.scale,
+      // Dual-layer physically grounded gallery shadow tracks full 3D card tilt & hover lift
+      const absY = Math.min(1, Math.abs(animState.rotY));
+      const absX = Math.min(1, Math.abs(animState.rotX));
+      const tiltMag = Math.min(1, Math.hypot(animState.rotY, animState.rotX) * 0.78);
+      const hoverLift = animState.hover * 0.08;
+
+      ambientShadowMesh.position.x = animState.posX + 0.14 - Math.sin(animState.rotY) * 0.56;
+      ambientShadowMesh.position.y = animState.posY - 0.24 - Math.sin(animState.rotX) * 0.30 - hoverLift * 0.7;
+      ambientShadowMesh.scale.set(
+        THREE.MathUtils.lerp(1.04, 0.72, absY) * (animState.scale + hoverLift * 0.55),
+        THREE.MathUtils.lerp(1.03, 0.76, absX) * (animState.scale + hoverLift * 0.55),
         1
       );
-      shadowMesh.rotation.z = animState.rotZ * 0.6;
-      shadowMaterial.uniforms.uOpacity.value =
-        THREE.MathUtils.lerp(0.06, 0.125, intro) * (1.0 - tiltMag * 0.18 + animState.hover * 0.16);
+      ambientShadowMesh.rotation.set(animState.rotX * 0.28, animState.rotY * 0.22, animState.rotZ * 0.65);
+      ambientShadowMaterial.uniforms.uOpacity.value =
+        THREE.MathUtils.lerp(0.08, 0.19, intro) * (1.0 - tiltMag * 0.18 + animState.hover * 0.10);
+
+      coreShadowMesh.position.x = animState.posX + 0.08 - Math.sin(animState.rotY) * 0.36;
+      coreShadowMesh.position.y = animState.posY - 0.15 - Math.sin(animState.rotX) * 0.20 - hoverLift * 0.45;
+      coreShadowMesh.scale.set(
+        THREE.MathUtils.lerp(1.02, 0.64, absY) * animState.scale,
+        THREE.MathUtils.lerp(1.02, 0.70, absX) * animState.scale,
+        1
+      );
+      coreShadowMesh.rotation.set(animState.rotX * 0.45, animState.rotY * 0.42, animState.rotZ * 0.85);
+      coreShadowMaterial.uniforms.uOpacity.value =
+        THREE.MathUtils.lerp(0.10, 0.22, intro) * (1.0 - tiltMag * 0.20 + animState.hover * 0.08);
+      coreShadowMaterial.uniforms.uSoftness.value = THREE.MathUtils.lerp(0.36, 0.48, animState.hover);
 
       // Track closest face index for accessibility callback
       const closestFace = animState.mixPos < -0.45 ? 0 : animState.mixPos > 0.45 ? 2 : 1;
@@ -493,8 +529,10 @@ export function PortraitCard({ reducedMotion, onReady, onFaceChange, onError }: 
       renderer.domElement.removeEventListener('pointerup', onPointerUp);
       cardGeometry.dispose();
       cardMaterial.dispose();
-      shadowGeometry.dispose();
-      shadowMaterial.dispose();
+      ambientShadowGeometry.dispose();
+      ambientShadowMaterial.dispose();
+      coreShadowGeometry.dispose();
+      coreShadowMaterial.dispose();
       placeholderTex.dispose();
       loadedTextures.forEach((tex) => tex.dispose());
       renderer.dispose();

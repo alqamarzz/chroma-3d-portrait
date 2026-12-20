@@ -67,6 +67,12 @@ export const lenticularFragmentShader = /* glsl */ `
     return fract(p);
   }
 
+  /** C2-continuous quintic smootherstep for silky, zero-jerk face transitions */
+  float smootherstep(float edge0, float edge1, float x) {
+    float t = clamp((x - edge0) / (edge1 - edge0), 0.0, 1.0);
+    return t * t * t * (t * (t * 6.0 - 15.0) + 10.0);
+  }
+
   float luma(vec3 c) {
     return dot(c, vec3(0.299, 0.587, 0.114));
   }
@@ -205,15 +211,16 @@ export const lenticularFragmentShader = /* glsl */ `
     float microShimmer = smoothstep(0.75, 1.0, tickPhase) * 0.12 * (0.35 + uVelocity * 0.9 + uGlitch * 1.1);
 
     // -------------------------------------------------------------------------
-    // Transition proximity (peaks at -0.5 and +0.5 boundaries between faces)
+    // Transition proximity (peaks softly at -0.5 and +0.5 boundaries between faces)
     // -------------------------------------------------------------------------
     float effectivePos = isBack ? -uMixPos : uMixPos;
     float distBoundary1 = abs(effectivePos - (-0.5));
     float distBoundary2 = abs(effectivePos - (0.5));
     float transitionProximity = max(
-      1.0 - clamp(distBoundary1 / 0.38, 0.0, 1.0),
-      1.0 - clamp(distBoundary2 / 0.38, 0.0, 1.0)
+      1.0 - clamp(distBoundary1 / 0.48, 0.0, 1.0),
+      1.0 - clamp(distBoundary2 / 0.48, 0.0, 1.0)
     );
+    transitionProximity = smootherstep(0.0, 1.0, transitionProximity);
 
     // -------------------------------------------------------------------------
     // Glitch horizontal micro-slice distortion (bursts on click & transitions)
@@ -232,14 +239,14 @@ export const lenticularFragmentShader = /* glsl */ `
 
     // -------------------------------------------------------------------------
     // 3-Face Lenticular Rib Switching: Face 1 (-1) <-> Face 2 (0) <-> Face 3 (+1)
-    // Each vertical rib flips cleanly with wide crisp sweet spots for all 3 faces!
+    // Wider quintic smootherstep cascade makes every vertical rib flow like liquid glass
     // -------------------------------------------------------------------------
-    float ribLensAngle = (ribCell - 0.5) * 0.24;
-    float ribPos = effectivePos + ribLensAngle + (uv.x - 0.5) * 0.09;
+    float ribLensAngle = (ribCell - 0.5) * 0.34;
+    float ribPos = effectivePos + ribLensAngle + (uv.x - 0.5) * 0.14;
 
-    // Crisp rib-interlaced transitions centered at -0.50 and +0.50
-    float w12 = smoothstep(-0.64, -0.36, ribPos);
-    float w23 = smoothstep(0.36, 0.64, ribPos);
+    // Silky overlapping rib-interlaced transitions centered at -0.50 and +0.50
+    float w12 = smootherstep(-0.78, -0.22, ribPos);
+    float w23 = smootherstep(0.22, 0.78, ribPos);
 
     // Chromatic aberration & controlled motion blur
     float abBase = 0.0024;
@@ -388,12 +395,12 @@ export const lenticularFragmentShader = /* glsl */ `
     vec3 combined = mix(portrait1, portrait2, w12);
     combined = mix(combined, portrait3, w23);
 
-    // Iridescent seam glint right as each rib flips between faces
-    float seam1 = exp(-pow((ribPos + 0.5) * 9.0, 2.0));
-    float seam2 = exp(-pow((ribPos - 0.5) * 9.0, 2.0));
+    // Soft iridescent seam glint flowing organically as each rib flips between faces
+    float seam1 = exp(-pow((ribPos + 0.5) * 5.8, 2.0));
+    float seam2 = exp(-pow((ribPos - 0.5) * 5.8, 2.0));
     float seamBand = max(seam1, seam2);
     vec3 seamPrism = spectrum(ribId * 0.06 + uv.y * 0.85 + uTiltY * 0.8 + uTime * 0.12);
-    combined += seamPrism * seamBand * (0.045 + 0.06 * transitionProximity + 0.12 * glitchEnv);
+    combined += seamPrism * seamBand * (0.032 + 0.045 * transitionProximity + 0.10 * glitchEnv);
 
     // -------------------------------------------------------------------------
     // Tactile fluted lenticular lens shading (grooves + ridge highlight)

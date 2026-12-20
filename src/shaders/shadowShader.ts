@@ -10,15 +10,19 @@ export const shadowFragmentShader = /* glsl */ `
   precision highp float;
   uniform float uOpacity;
   uniform float uSoftness;
+  uniform float uCornerRadius;
+  uniform vec2 uHalfSize;
   varying vec2 vUv;
 
   void main() {
     vec2 p = (vUv - 0.5) * 2.0;
-    // Soft rounded-rect / elliptical floating shadow
-    vec2 q = abs(p) - vec2(0.36, 0.54);
-    float d = length(max(q, 0.0)) + min(max(q.x, q.y), 0.0);
-    float alpha = 1.0 - smoothstep(-0.18, uSoftness, d);
-    alpha = pow(clamp(alpha, 0.0, 1.0), 2.1) * uOpacity;
-    gl_FragColor = vec4(vec3(0.02, 0.02, 0.03), alpha);
+    // True rounded-rectangle signed distance field matching the floating card silhouette
+    vec2 q = abs(p) - uHalfSize;
+    float d = length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - uCornerRadius;
+    float t = clamp(1.0 - smoothstep(-0.08, uSoftness, d), 0.0, 1.0);
+    // Natural Gaussian-like optical penumbra falloff
+    float alpha = pow(t, 1.95) * uOpacity;
+    // Subtle cool-neutral gallery shadow tint (realistic ambient skylight)
+    gl_FragColor = vec4(vec3(0.055, 0.06, 0.08), alpha);
   }
 `;
